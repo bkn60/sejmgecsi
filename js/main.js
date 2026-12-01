@@ -469,6 +469,9 @@ function setMapDataset(dataset) {
   renderDistrictDemoPanel();
   renderProvinceDetail();
   renderTableBody();
+  if (typeof onStudioSimulationUpdated === 'function') {
+    onStudioSimulationUpdated();
+  }
 }
 
 function setElectionView(view) {
@@ -1735,6 +1738,9 @@ function safeBoot() {
     bindAllEvents();
     initMapCanvas();
     recomputeAndRender();
+    if (typeof initBroadcastModule === 'function') {
+      initBroadcastModule();
+    }
   } catch (err) {
     console.error('Simülasyon başlatma hatası:', err);
     showToast('Başlatma sırasında bir hata oluştu: ' + (err?.message || err));

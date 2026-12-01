@@ -13,6 +13,7 @@ const INITIAL_PRES_DATA =
     : { candidates: [], transfers: {}, nextCandSeq: 1 };
 
 const state = {
+  mainTab: 'studio', // 'studio' (Simülasyon Stüdyosu) | 'broadcast' (Seçim Gecesi Yayını)
   electionView: 'parliament', // Harita & detay görünümü: 'parliament' | 'presidential'
   presCandidates: INITIAL_PRES_DATA.candidates,
   presTransfers: INITIAL_PRES_DATA.transfers,
