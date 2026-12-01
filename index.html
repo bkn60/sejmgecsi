@@ -39,6 +39,29 @@
         </div>
       </div>
 
+      <!-- ANA MOD SEKMELERİ: SİMÜLASYON STÜDYOSU vs SEÇİM GECESİ YAYINI -->
+      <div class="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/90 shadow-2xs" role="tablist" aria-label="Ana Çalışma Alanı">
+        <button
+          type="button"
+          id="tabStudioBtn"
+          data-main-tab="studio"
+          class="main-tab-btn px-3 py-1.5 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-xs transition flex items-center gap-1.5"
+        >
+          <span>🎛️</span>
+          <span>Simülasyon Stüdyosu</span>
+        </button>
+        <button
+          type="button"
+          id="tabBroadcastBtn"
+          data-main-tab="broadcast"
+          class="main-tab-btn px-3 py-1.5 rounded-lg text-xs font-extrabold text-slate-700 hover:bg-white/80 transition flex items-center gap-1.5"
+        >
+          <span id="broadcastTabDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
+          <span>📺 Seçim Gecesi Yayını</span>
+          <span id="broadcastTabSyncBadge" class="hidden ml-0.5 px-1.5 py-0.2 rounded-full text-[9.5px] font-black bg-amber-400 text-slate-950">Güncel</span>
+        </button>
+      </div>
+
       <div class="flex items-center gap-2 flex-wrap">
         <button
           id="toggleMethodologyBtn"
@@ -127,7 +150,7 @@
   <!-- ===================================================================== -->
   <!-- 2. ANA İÇERİK IZGARA DÜZENİ                                           -->
   <!-- ===================================================================== -->
-  <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4 flex-1">
+  <main id="studioWorkspace" class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4 flex-1">
 
     <!-- ÜST ÖZET KARTLARI: TBMM 600 MV + KPI KARTLARI -->
     <section id="parliamentTopSection" class="grid grid-cols-1 xl:grid-cols-12 gap-4">
@@ -1177,6 +1200,591 @@
     </section>
   </main>
 
+  <!-- ===================================================================== -->
+  <!-- 2B. TV TARZI SEÇİM GECESİ CANLI YAYIN STÜDYOSU                        -->
+  <!-- ===================================================================== -->
+  <section id="broadcastWorkspace" class="hidden max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 space-y-3.5 flex-1 pb-24">
+    <!-- STÜDYO DEĞİŞİKLİK SENKRONİZASYON BİLDİRİM ŞERİDİ -->
+    <div
+      id="broadcastSyncBanner"
+      class="hidden rounded-2xl bg-amber-50 border-2 border-amber-400 p-3.5 shadow-md flex flex-wrap items-center justify-between gap-3"
+    >
+      <div class="flex items-start gap-2.5">
+        <span class="w-8 h-8 rounded-xl bg-amber-500 text-white font-black text-sm flex items-center justify-center shrink-0">!</span>
+        <div>
+          <div class="text-xs font-extrabold text-amber-950">
+            Simülasyon Stüdyosu'nda Senaryo Değişikliği Algılandı
+          </div>
+          <p class="text-[11px] text-amber-900/90 mt-0.5">
+            Stüdyo sekmesinde oy hedefleri, ittifaklar, belirsizlik veya adaylar güncellendi. Canlı yayın verileri yeni senaryoyla senkronize edilsin mi?
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button
+          type="button"
+          id="broadcastApplySyncBtn"
+          class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold transition shadow-xs"
+        >
+          ✓ Yeni Senaryoyu Yayına Aktar (Süreyi Koru)
+        </button>
+        <button
+          type="button"
+          id="broadcastDismissSyncBtn"
+          class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold transition"
+        >
+          ✕ Eski Yayın Verisiyle Devam Et
+        </button>
+      </div>
+    </div>
+
+    <!-- YAYIN KURULUM PANELİ -->
+    <div
+      id="broadcastSetupPanel"
+      class="rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white border border-slate-800 p-5 sm:p-6 shadow-xl space-y-5"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[10.5px] font-extrabold uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            <span>TV Seçim Gecesi Özel Yayın Masası</span>
+          </div>
+          <h2 class="text-lg sm:text-xl font-black tracking-tight text-white">
+            Seçim Gecesi Canlı Yayın Kurulumu
+          </h2>
+          <p class="text-xs text-slate-300 max-w-3xl leading-relaxed">
+            Simülasyon Stüdyosu'ndaki <strong>973 ilçe</strong> final sonuçları %100 hedef alınarak sandıklar S-eğrisi (başta ve sonda yavaş, ortada hızlanan) temposuyla açılır; ilçe → 87 seçim çevresi → 81 il → Türkiye geneli ve canlı 600 MV sandalye dağılımı anlık hesaplanır.
+          </p>
+        </div>
+        <button
+          type="button"
+          id="broadcastCloseSetupBtn"
+          class="hidden px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition"
+        >
+          ← Mevcut Yayına Dön
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- 1. YAYIN KAPSAMI -->
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">
+            1. Yayın Kapsamı &amp; Harita Düzeni
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <button
+              type="button"
+              data-bc-mode="both"
+              class="bc-mode-btn w-full text-left px-3 py-2 rounded-xl border border-rose-500 bg-rose-600/25 text-white font-extrabold transition flex items-center justify-between"
+            >
+              <span>📺 İkisi Birden (Çift Harita)</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500 text-white">MV + CB</span>
+            </button>
+            <button
+              type="button"
+              data-bc-mode="mv"
+              class="bc-mode-btn w-full text-left px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500 font-bold transition"
+            >
+              🏛️ Sadece Milletvekili (TBMM)
+            </button>
+            <button
+              type="button"
+              data-bc-mode="cb"
+              class="bc-mode-btn w-full text-left px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500 font-bold transition"
+            >
+              🇹🇷 Sadece Cumhurbaşkanlığı (CB)
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. YAYIN SÜRESİ -->
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">
+            2. Yayın Süresi (Sandık Akışı)
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-xs">
+            <button type="button" data-bc-duration="30" class="bc-duration-btn px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 font-bold transition">
+              30 sn · Hızlı
+            </button>
+            <button type="button" data-bc-duration="60" class="bc-duration-btn px-2.5 py-2 rounded-xl border border-sky-400 bg-sky-500/25 text-white font-extrabold transition">
+              60 sn · Standart
+            </button>
+            <button type="button" data-bc-duration="120" class="bc-duration-btn px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 font-bold transition">
+              120 sn · Detaylı
+            </button>
+            <button type="button" data-bc-duration="180" class="bc-duration-btn px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 font-bold transition">
+              180 sn · Uzun
+            </button>
+          </div>
+          <p class="text-[10.5px] text-slate-400 leading-snug">
+            Yayın sırasında dilediğiniz an duraklatabilir, geri sarabilir veya hızı (0.5x–4x) değiştirebilirsiniz.
+          </p>
+        </div>
+
+        <!-- 3. SEÇİM SİSTEMİ (MV) -->
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">
+            3. TBMM Sandalye Sistemi
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <button
+              type="button"
+              data-bc-system="dhondt"
+              class="bc-system-btn w-full text-left px-3 py-2 rounded-xl border border-emerald-400 bg-emerald-500/20 text-white font-extrabold transition"
+            >
+              ⚖️ D'Hondt Sistemi (87 Seçim Çevresi)
+            </button>
+            <button
+              type="button"
+              data-bc-system="milliBakiye"
+              class="bc-system-btn w-full text-left px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500 font-bold transition"
+            >
+              🧮 Milli Bakiye Sistemi (4 Aşamalı)
+            </button>
+          </div>
+          <p class="text-[10.5px] text-slate-400 leading-snug">
+            Baraj ve ittifak kuralları Simülasyon Stüdyosu'ndaki aktif ayarlarınızdan otomatik alınır.
+          </p>
+        </div>
+
+        <!-- 4. CUMHURBAŞKANLIĞI TUR SEÇİMİ -->
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-violet-400">
+            4. Cumhurbaşkanlığı Yayını
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <button
+              type="button"
+              data-bc-round="1"
+              class="bc-round-btn w-full text-left px-3 py-2 rounded-xl border border-violet-400 bg-violet-500/25 text-white font-extrabold transition"
+            >
+              1️⃣ CB 1. Tur Yayını (Tüm Adaylar)
+            </button>
+            <button
+              type="button"
+              data-bc-round="2"
+              class="bc-round-btn w-full text-left px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500 font-bold transition"
+            >
+              2️⃣ CB 2. Tur Yayını (İlk 2 Finalist)
+            </button>
+          </div>
+          <p id="bcSetupScenarioSummary" class="text-[10.5px] text-slate-300 bg-slate-800/80 rounded-lg px-2.5 py-1.5 border border-slate-700/80">
+            Aktif Senaryo Hazır
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div class="text-[11px] text-slate-400">
+          İpucu: Yayını başlattıktan sonra haritada herhangi bir ile tıklayarak <strong>ilçe ilçe açılan sandık oranlarını</strong> canlı izleyebilirsiniz.
+        </div>
+        <button
+          type="button"
+          id="broadcastStartBtn"
+          class="px-6 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm tracking-wide shadow-lg shadow-rose-950/50 transition flex items-center gap-2 cursor-pointer"
+        >
+          <span class="w-2.5 h-2.5 rounded-full bg-white animate-ping"></span>
+          <span>CANLI YAYINI BAŞLAT</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- CANLI YAYIN EKRANI -->
+    <div id="broadcastLiveArena" class="hidden space-y-3.5">
+      <!-- TV YAYIN ÜST BARI -->
+      <div class="rounded-2xl bg-slate-950 text-white border border-slate-800 p-3.5 shadow-lg space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span
+              id="bcLiveStatusPill"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black uppercase tracking-wider shrink-0"
+            >
+              <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+              <span>CANLI YAYIN</span>
+            </span>
+            <div class="min-w-0">
+              <div id="bcBroadcastHeaderTitle" class="text-xs sm:text-sm font-black tracking-tight text-white truncate">
+                SEÇİM GECESİ ÖZEL YAYINI · TBMM &amp; CUMHURBAŞKANLIĞI
+              </div>
+              <div id="bcBroadcastHeaderMeta" class="text-[10.5px] text-slate-400 truncate">
+                81 İl · 973 İlçe · D'Hondt · S-Eğrisi Sandık Akışı
+              </div>
+            </div>
+          </div>
+
+          <!-- Türkiye Geneli Açılan Sandık Göstergesi -->
+          <div class="flex-1 min-w-[230px] max-w-md bg-slate-900/95 border border-slate-800 rounded-xl px-3 py-2">
+            <div class="flex items-center justify-between text-[11px] mb-1 tabular-nums">
+              <span class="font-extrabold text-amber-400 uppercase tracking-wider">Türkiye Geneli Açılan Sandık</span>
+              <span class="font-black text-white text-sm" id="bcOpenedPctText">%0.0</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden p-0.5">
+              <div
+                id="bcOpenedProgressBar"
+                class="h-full rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-emerald-400 transition-all duration-100"
+                style="width: 0%"
+              ></div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1 tabular-nums">
+              <span id="bcOpenedBoxesText">0 / 191.884 Sandık</span>
+              <span id="bcOpenedVotesText">0 Geçerli Oy</span>
+            </div>
+          </div>
+
+          <!-- Yayın Sayacı & Ayarlar -->
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-right tabular-nums">
+              <div class="text-[9.5px] font-bold uppercase text-slate-400">Yayın Süresi</div>
+              <div id="bcTimerText" class="text-xs sm:text-sm font-black text-white">00:00 / 01:00</div>
+            </div>
+            <button
+              type="button"
+              id="broadcastOpenSetupBtn"
+              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition"
+              title="Yayın kapsamı, süre veya sistemi değiştir"
+            >
+              ⚙ Ayarlar
+            </button>
+          </div>
+        </div>
+
+        <!-- SON DAKİKA TV ALT YAZI ŞERİDİ -->
+        <div class="flex items-center gap-2 rounded-xl bg-slate-900/90 border border-slate-800/90 px-2.5 py-1.5 overflow-hidden">
+          <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shrink-0">
+            SON DAKİKA
+          </span>
+          <div id="bcFlashHeadlineText" class="text-xs font-bold text-slate-100 truncate">
+            Sandıklar açılmaya başladı. Türkiye genelinden ilk veriler yayın merkezine ulaşıyor...
+          </div>
+        </div>
+      </div>
+
+      <!-- CANLI SKOR TABLOLARI (MV VE/VEYA CB) -->
+      <div id="bcScoreboardsGrid" class="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+        <!-- TBMM CANLI SKOR KARTI -->
+        <section id="bcMvScoreboardCard" class="xl:col-span-6 bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-black">TBMM</span>
+              <h3 id="bcMvScoreTitle" class="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                Canlı Sandalye &amp; Oy Dağılımı (600 MV)
+              </h3>
+            </div>
+            <span id="bcMvMajorityBadge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+              Çoğunluk Sınırı: 301 MV
+            </span>
+          </div>
+
+          <div class="relative pt-2">
+            <div class="absolute top-0 bottom-0 left-1/2 w-0.5 bg-slate-950 z-10 pointer-events-none">
+              <span class="absolute -top-1 -translate-x-1/2 text-[9px] font-extrabold bg-slate-950 text-white px-1 rounded">
+                301
+              </span>
+            </div>
+            <div
+              id="bcMvParliamentBar"
+              class="w-full h-7 rounded-xl overflow-hidden flex bg-slate-100 border border-slate-200/80 shadow-inner"
+            ></div>
+          </div>
+
+          <div id="bcMvPartyPills" class="flex flex-wrap gap-1.5 text-xs tabular-nums"></div>
+        </section>
+
+        <!-- CUMHURBAŞKANLIĞI CANLI SKOR KARTI -->
+        <section id="bcCbScoreboardCard" class="xl:col-span-6 bg-white rounded-2xl border-2 border-violet-200/90 p-3.5 shadow-xs space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-violet-700 text-white text-[10px] font-black">CB</span>
+              <h3 id="bcCbScoreTitle" class="text-xs font-extrabold uppercase tracking-wider text-violet-950">
+                Cumhurbaşkanlığı Canlı Oy Yarışı
+              </h3>
+            </div>
+            <span id="bcCbRoundStatusBadge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-900 border border-violet-200 tabular-nums">
+              %50 + 1 Sınırı
+            </span>
+          </div>
+
+          <div class="relative pt-2">
+            <div class="absolute top-0 bottom-0 left-1/2 w-0.5 bg-slate-950 z-10 pointer-events-none">
+              <span class="absolute -top-1 -translate-x-1/2 text-[9px] font-extrabold bg-slate-950 text-white px-1 rounded">
+                %50
+              </span>
+            </div>
+            <div
+              id="bcCbVoteBar"
+              class="w-full h-7 rounded-xl overflow-hidden flex bg-slate-100 border border-slate-200/80 shadow-inner"
+            ></div>
+          </div>
+
+          <div id="bcCbCandidatePills" class="flex flex-wrap gap-1.5 text-xs tabular-nums"></div>
+        </section>
+      </div>
+
+      <!-- HARİTA(LAR) + CANLI BÖLGE / İLÇE DENETÇİSİ -->
+      <div id="bcMainStageGrid" class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div id="bcMapsWrapper" class="xl:col-span-8 grid grid-cols-1 gap-3.5">
+          <!-- HARİTA 1: MİLLETVEKİLİ HARİTASI -->
+          <section id="bcMvMapCard" class="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h3 id="bcMvMapTitle" class="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  🏛️ TBMM Milletvekili Haritası
+                </h3>
+                <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[10px]">
+                  <button type="button" data-bc-mv-level="province" class="bc-mv-level-btn px-2 py-0.5 rounded-md font-extrabold bg-slate-900 text-white transition">
+                    81 İl
+                  </button>
+                  <button type="button" data-bc-mv-level="district" class="bc-mv-level-btn px-2 py-0.5 rounded-md font-bold text-slate-600 hover:bg-slate-200 transition">
+                    973 İlçe
+                  </button>
+                </div>
+                <div class="inline-flex items-center p-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px]">
+                  <button type="button" data-bc-mv-mode="winner" class="bc-mv-mode-btn px-2 py-0.5 rounded-md font-extrabold bg-amber-600 text-white transition">
+                    1. Parti
+                  </button>
+                  <button type="button" data-bc-mv-mode="alliance" class="bc-mv-mode-btn px-2 py-0.5 rounded-md font-bold text-amber-900 hover:bg-amber-100 transition">
+                    İttifak
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  id="bcMvExitZoomBtn"
+                  class="hidden px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500 hover:bg-amber-600 text-white transition"
+                >
+                  ← 81 İl
+                </button>
+              </div>
+
+              <div class="flex items-center gap-1 text-[10.5px]">
+                <button type="button" id="bcMvZoomInBtn" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-800">+</button>
+                <button type="button" id="bcMvZoomOutBtn" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-800">−</button>
+                <button type="button" id="bcMvZoomResetBtn" class="px-2 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">Sıfırla</button>
+              </div>
+            </div>
+
+            <div class="relative w-full min-h-[340px] sm:min-h-[410px] rounded-xl bg-slate-50/90 border border-slate-200/80 overflow-hidden flex items-center justify-center">
+              <div id="bcMvMapBadge" class="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-white/90 backdrop-blur border border-slate-200 text-[10.5px] font-bold text-slate-700">
+                81 İl · Canlı MV
+              </div>
+              <svg id="broadcastMvMapSvg" class="w-full h-full max-h-[470px]" role="img" aria-label="Canlı Yayın Milletvekili Haritası"></svg>
+            </div>
+          </section>
+
+          <!-- HARİTA 2: CUMHURBAŞKANLIĞI HARİTASI -->
+          <section id="bcCbMapCard" class="bg-white rounded-2xl border-2 border-violet-200/90 p-3.5 shadow-xs flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h3 id="bcCbMapTitle" class="text-xs font-extrabold uppercase tracking-wider text-violet-950">
+                  🇹🇷 Cumhurbaşkanlığı Haritası
+                </h3>
+                <div class="inline-flex items-center p-0.5 rounded-lg bg-violet-50 border border-violet-200 text-[10px]">
+                  <button type="button" data-bc-cb-level="province" class="bc-cb-level-btn px-2 py-0.5 rounded-md font-extrabold bg-violet-700 text-white transition">
+                    81 İl
+                  </button>
+                  <button type="button" data-bc-cb-level="district" class="bc-cb-level-btn px-2 py-0.5 rounded-md font-bold text-violet-900 hover:bg-violet-100 transition">
+                    973 İlçe
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  id="bcCbExitZoomBtn"
+                  class="hidden px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500 hover:bg-amber-600 text-white transition"
+                >
+                  ← 81 İl
+                </button>
+              </div>
+
+              <div class="flex items-center gap-1 text-[10.5px]">
+                <button type="button" id="bcCbZoomInBtn" class="w-6 h-6 rounded-lg bg-violet-50 hover:bg-violet-100 font-extrabold text-violet-950">+</button>
+                <button type="button" id="bcCbZoomOutBtn" class="w-6 h-6 rounded-lg bg-violet-50 hover:bg-violet-100 font-extrabold text-violet-950">−</button>
+                <button type="button" id="bcCbZoomResetBtn" class="px-2 h-6 rounded-lg bg-violet-50 hover:bg-violet-100 font-bold text-violet-900">Sıfırla</button>
+              </div>
+            </div>
+
+            <div class="relative w-full min-h-[340px] sm:min-h-[410px] rounded-xl bg-slate-50/90 border border-violet-200/80 overflow-hidden flex items-center justify-center">
+              <div id="bcCbMapBadge" class="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-white/90 backdrop-blur border border-violet-200 text-[10.5px] font-bold text-violet-950">
+                81 İl · Canlı CB
+              </div>
+              <svg id="broadcastCbMapSvg" class="w-full h-full max-h-[470px]" role="img" aria-label="Canlı Yayın Cumhurbaşkanlığı Haritası"></svg>
+            </div>
+          </section>
+        </div>
+
+        <!-- SAĞ / ALT CANLI İL, SEÇİM ÇEVRESİ & İLÇE AÇILAN SANDIK DENETÇİSİ -->
+        <aside id="bcInspectorAside" class="xl:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span
+                id="bcInspPlateBadge"
+                class="w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0"
+              >
+                34
+              </span>
+              <div class="min-w-0">
+                <h3 id="bcInspTitle" class="text-sm font-extrabold text-slate-950 truncate">
+                  İstanbul
+                </h3>
+                <p id="bcInspMeta" class="text-[11px] text-slate-500 truncate">
+                  98 MV · Marmara
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              id="bcInspBackBtn"
+              class="hidden px-2 py-1 rounded-lg text-[10.5px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 transition shrink-0"
+            >
+              ← İl Geneli
+            </button>
+          </div>
+
+          <!-- Seçili İl / Bölge / İlçe Açılan Sandık Çubuğu -->
+          <div class="p-2.5 rounded-xl bg-slate-900 text-white space-y-1.5 tabular-nums">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-bold text-amber-400">Bu Birimde Açılan Sandık</span>
+              <span id="bcInspOpenedPct" class="font-black text-sm text-white">%0.0</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div id="bcInspOpenedBar" class="h-full bg-amber-400 transition-all duration-100" style="width: 0%"></div>
+            </div>
+            <div id="bcInspOpenedBoxes" class="text-[10px] text-slate-400">
+              0 / 0 Sandık · 0 Geçerli Oy
+            </div>
+          </div>
+
+          <!-- Çoklu Seçim Bölgeli İller İçin Bölge Seçici -->
+          <div id="bcInspRegionsWrap" class="hidden space-y-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Seçim Çevreleri (Canlı)
+            </div>
+            <div id="bcInspRegionButtons" class="flex flex-wrap gap-1"></div>
+          </div>
+
+          <!-- Canlı MV Tablosu (Seçili İl / Bölge / İlçe) -->
+          <div id="bcInspMvSection" class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-700">
+                Milletvekili Canlı Sonuçları
+              </span>
+              <span id="bcInspMvLeaderBadge" class="text-[10px] font-bold text-slate-500">—</span>
+            </div>
+            <div class="overflow-x-auto max-h-[220px] overflow-y-auto custom-scroll border border-slate-200 rounded-xl">
+              <table class="w-full text-[11px] text-left border-collapse tabular-nums">
+                <thead class="sticky top-0 bg-slate-100 text-[9.5px] font-bold text-slate-600 uppercase">
+                  <tr>
+                    <th class="py-1 px-2">Parti</th>
+                    <th class="py-1 px-2 text-right">Oy %</th>
+                    <th class="py-1 px-2 text-right">Canlı MV</th>
+                  </tr>
+                </thead>
+                <tbody id="bcInspMvBody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Canlı CB Tablosu (Seçili İl / Bölge / İlçe) -->
+          <div id="bcInspCbSection" class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-violet-900">
+                Cumhurbaşkanlığı Canlı Sonuçları
+              </span>
+              <span id="bcInspCbLeaderBadge" class="text-[10px] font-bold text-violet-700">—</span>
+            </div>
+            <div class="overflow-x-auto max-h-[190px] overflow-y-auto custom-scroll border border-violet-200 rounded-xl">
+              <table class="w-full text-[11px] text-left border-collapse tabular-nums">
+                <thead class="sticky top-0 bg-violet-50 text-[9.5px] font-bold text-violet-900 uppercase">
+                  <tr>
+                    <th class="py-1 px-2">Aday</th>
+                    <th class="py-1 px-2 text-right">Oy %</th>
+                    <th class="py-1 px-2 text-right">Fark</th>
+                  </tr>
+                </thead>
+                <tbody id="bcInspCbBody" class="divide-y divide-violet-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Seçili İlin İlçeleri Hızlı Açılan Sandık Listesi -->
+          <div id="bcInspDistrictsQuickWrap" class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                İlçelerde Açılan Sandık (Tıklayıp İnceleyin)
+              </span>
+              <span id="bcInspDistrictsCount" class="text-[10px] font-semibold text-slate-500">0 İlçe</span>
+            </div>
+            <div id="bcInspDistrictsList" class="max-h-40 overflow-y-auto custom-scroll space-y-1 pr-0.5"></div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- ALT SABİT TV YAYIN KONTROL VE GERİ SARMA (TIMELINE SCRUBBER) ÇUBUĞU -->
+      <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[96%] max-w-[1380px] rounded-2xl bg-slate-950/95 backdrop-blur-md text-white border border-slate-700/90 px-3.5 py-2.5 shadow-2xl">
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3.5">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              id="bcRestartBtn"
+              class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
+              title="Yayını en başa sar (%0)"
+            >
+              ↺ Başa Sar
+            </button>
+            <button
+              type="button"
+              id="bcStepBackBtn"
+              class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
+              title="5 saniye geri sar"
+            >
+              ⏪ -5s
+            </button>
+            <button
+              type="button"
+              id="bcPlayPauseBtn"
+              class="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition shadow-sm min-w-[106px]"
+            >
+              ⏸ Duraklat
+            </button>
+            <button
+              type="button"
+              id="bcStepForwardBtn"
+              class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
+              title="5 saniye ileri sar"
+            >
+              +5s ⏩
+            </button>
+          </div>
+
+          <div class="flex-1 min-w-[200px] flex items-center gap-2.5">
+            <span id="bcScrubTimeCurrent" class="text-[11px] font-mono font-bold text-amber-400 shrink-0 tabular-nums">
+              00:00
+            </span>
+            <input
+              type="range"
+              id="bcTimelineSlider"
+              min="0"
+              max="1000"
+              step="1"
+              value="0"
+              class="bc-timeline-slider flex-1 h-2 bg-slate-700 rounded-lg cursor-pointer"
+              aria-label="Yayın Zaman Çubuğu"
+            />
+            <span id="bcScrubTimeTotal" class="text-[11px] font-mono font-semibold text-slate-400 shrink-0 tabular-nums">
+              01:00
+            </span>
+          </div>
+
+          <div class="inline-flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 text-[10.5px] shrink-0">
+            <span class="text-slate-400 font-semibold px-1 hidden sm:inline">Hız:</span>
+            <button type="button" data-bc-speed="0.5" class="bc-speed-btn px-2 py-0.5 rounded-lg font-bold text-slate-300 hover:bg-slate-800 transition">0.5x</button>
+            <button type="button" data-bc-speed="1" class="bc-speed-btn px-2 py-0.5 rounded-lg font-extrabold bg-amber-400 text-slate-950 transition">1x</button>
+            <button type="button" data-bc-speed="2" class="bc-speed-btn px-2 py-0.5 rounded-lg font-bold text-slate-300 hover:bg-slate-800 transition">2x</button>
+            <button type="button" data-bc-speed="4" class="bc-speed-btn px-2 py-0.5 rounded-lg font-bold text-slate-300 hover:bg-slate-800 transition">4x</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Harita Hover Tooltip -->
   <div
     id="mapTooltip"
@@ -1196,6 +1804,7 @@
   <script src="js/turkey-map-data.js?v=11.1"></script>
   <script src="js/map.js?v=11.9"></script>
   <script src="js/ui.js?v=11.12"></script>
+  <script src="js/broadcast.js?v=11.12"></script>
   <script src="js/main.js?v=11.12"></script>
 </body>
 </html>
