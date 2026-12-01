@@ -104,3 +104,31 @@ input[type='range'] {
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* =========================================================================
+ * SEÇİM GECESİ CANLI YAYIN STÜDYOSU STİLLERİ
+ * ========================================================================= */
+input[type="range"].bc-timeline-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: #334155;
+}
+input[type="range"].bc-timeline-slider::-webkit-slider-thumb {
+  height: 17px;
+  width: 17px;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  margin-top: -4.5px;
+}
+
+.bc-province-path,
+.bc-district-path,
+.bc-national-district-path {
+  cursor: pointer;
+  transition: fill 0.14s ease, fill-opacity 0.14s ease, stroke-width 0.12s ease;
+}
+.bc-province-path:hover,
+.bc-district-path:hover,
+.bc-national-district-path:hover {
+  filter: brightness(0.95);
+}
