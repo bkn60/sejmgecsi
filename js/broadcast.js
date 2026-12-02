@@ -1460,14 +1460,6 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
     } catch (_) {}
   });
 
-  const getProvLabelFontSize = (name) => {
-    const len = (name || '').length;
-    if (len >= 12) return '6.3px';
-    if (len >= 9) return '7.0px';
-    if (len >= 7) return '7.5px';
-    return '8.0px';
-  };
-
   const labelTexts = labelLayer
     .selectAll('text')
     .data(mappedProvinces, (d) => d.id)
@@ -1477,13 +1469,13 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
     .attr('y', (d) => provCenters[d.id]?.[1] || 0)
     .attr('text-anchor', 'middle')
     .attr('dominant-baseline', 'central')
-    .attr('font-size', (d) => getProvLabelFontSize(d.name || PROVINCE_MAP[d.id]?.name || ''))
+    .attr('font-size', '9.2px')
     .attr('font-weight', '800')
     .attr('fill', '#0f172a')
     .attr('paint-order', 'stroke')
-    .attr('stroke', 'rgba(255,255,255,0.9)')
-    .attr('stroke-width', '2px')
-    .text((d) => d.name || PROVINCE_MAP[d.id]?.name || '');
+    .attr('stroke', 'rgba(255,255,255,0.88)')
+    .attr('stroke-width', '2.2px')
+    .text((d) => d.plate || PROVINCE_MAP[d.id]?.plate || '');
 
   return {
     kind,
