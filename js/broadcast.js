@@ -98,7 +98,10 @@ function computeCurrentSimSignature() {
     .join(';');
   const cbPart = state.presSim
     ? (state.presSim.nationalRanked || [])
-        .map((c) => `${c.id}:${c.name}:${Number(c.pct || 0).toFixed(3)}`)
+        .map((c) => {
+          const candObj = c.cand || state.presSim.candById?.[c.id] || {};
+          return `${c.id}:${candObj.name || ''}:${candObj.color || ''}:${Number(c.pct || 0).toFixed(3)}`;
+        })
         .join('|')
     : '';
   const r2Part = state.presSim?.runoff
@@ -250,11 +253,15 @@ function updateBroadcastSetupSummary() {
     .map((p) => ({ p, pct: state.sim.weightedNational?.[p.id] || 0, seats: state.sim.seatsTotal?.[p.id] || 0 }))
     .sort((a, b) => b.pct - a.pct)[0];
 
+  if (!state.presSim && state.sim && typeof runPresidentialSimulation === 'function') {
+    state.presSim = runPresidentialSimulation(state.sim);
+  }
   const cbSrc = broadcastState.cbRound === 2 && state.presSim?.runoff ? state.presSim.runoff : state.presSim;
   const topCand = cbSrc?.nationalRanked?.[0];
+  const topCandName = topCand ? (topCand.cand?.name || cbSrc?.candById?.[topCand.id]?.name || topCand.id) : '';
 
   const mvTxt = topParty ? `MV 1.: ${topParty.p.short} (%${topParty.pct.toFixed(1)} · ${topParty.seats} MV)` : '';
-  const cbTxt = topCand ? `CB ${broadcastState.cbRound}. Tur 1.: ${topCand.name} (%${topCand.pct.toFixed(1)})` : '';
+  const cbTxt = topCand ? `CB ${broadcastState.cbRound}. Tur 1.: ${topCandName} (%${topCand.pct.toFixed(1)})` : '';
   el.textContent = [mvTxt, cbTxt].filter(Boolean).join(' | ');
 }
 
@@ -268,23 +275,31 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
     members: [...(a.members || [])],
   }));
 
-  const presSimR1 = state.presSim || (typeof runPresidentialSimulation === 'function' ? runPresidentialSimulation(state.sim) : null);
+  if (!state.presSim && typeof runPresidentialSimulation === 'function') {
+    state.presSim = runPresidentialSimulation(state.sim);
+  }
+  const presSimR1 = state.presSim;
   const presActiveData =
     broadcastState.cbRound === 2 && presSimR1?.runoff
       ? presSimR1.runoff
       : presSimR1;
 
   const cbCandidates = presActiveData
-    ? (presActiveData.nationalRanked || []).map((c) => ({
-        id: c.id,
-        name: c.name,
-        color: c.color,
-        directPartyId: c.directPartyId || null,
-        finalPct: Number(c.pct || 0),
-      }))
+    ? (presActiveData.nationalRanked || []).map((c, idx) => {
+        const candObj = c.cand || presActiveData.candById?.[c.id] || {};
+        const fallbackColor =
+          (typeof PRESIDENTIAL_COLOR_PALETTE !== 'undefined' && PRESIDENTIAL_COLOR_PALETTE[idx % PRESIDENTIAL_COLOR_PALETTE.length]) ||
+          '#7c3aed';
+        return {
+          id: c.id,
+          name: candObj.name || `Aday ${idx + 1}`,
+          color: candObj.color || fallbackColor,
+          directPartyId: candObj.directPartyId || null,
+          finalPct: Number(c.pct || 0),
+        };
+      })
     : [];
   const cbCandById = Object.fromEntries(cbCandidates.map((c) => [c.id, c]));
-
   broadcastState.snapshot = {
     activeParties,
     activePartyIds,
@@ -1837,12 +1852,21 @@ function renderBroadcastInspector(frame) {
   const dListEl = document.getElementById('bcInspDistrictsList');
   if (dCountEl) dCountEl.textContent = `${dists.length} İlçe`;
   if (dListEl) {
-    dListEl.innerHTML = dists
+dListEl.innerHTML = dists
       .map((d) => {
         const dd = frame.districtData[d.id];
         const oPct = dd ? dd.openedPct : 0;
         const winParty = dd?.mvWinnerId ? PARTY_MAP[dd.mvWinnerId] : null;
+        const winCand = dd?.cbWinnerId ? broadcastState.snapshot.cbCandById?.[dd.cbWinnerId] : null;
         const isSelected = broadcastState.selectedDistrictId === d.id;
+        const badgeHtml =
+          oPct > 0
+            ? broadcastState.mode === 'cb' && winCand
+              ? `<span class="px-1 rounded text-[9.5px] font-extrabold text-white max-w-[78px] truncate" style="background:${winCand.color}">${escapeHtml(winCand.name)}</span>`
+              : winParty
+                ? `<span class="px-1 rounded text-[9.5px] font-extrabold text-white" style="background:${winParty.color}">${escapeHtml(winParty.short)}</span>`
+                : ''
+            : '';
         return `
           <button
             type="button"
@@ -1855,7 +1879,7 @@ function renderBroadcastInspector(frame) {
           >
             <span class="truncate font-bold">${escapeHtml(d.name)}</span>
             <span class="flex items-center gap-1.5 shrink-0 tabular-nums">
-              ${winParty && oPct > 0 ? `<span class="px-1 rounded text-[9.5px] font-extrabold text-white" style="background:${winParty.color}">${escapeHtml(winParty.short)}</span>` : ''}
+              ${badgeHtml}
               <span class="text-[10px] font-bold text-slate-600">%${oPct.toFixed(0)}</span>
             </span>
           </button>
