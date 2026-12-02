@@ -83,6 +83,237 @@ function bcCreateRng(seed) {
 }
 
 /**
+ * Cumhurbaşkanlığı simülasyon verisini (state.presSim / state.presidential)
+ * tüm olası veri şemalarına uyumlu biçimde normalize ederek çıkarır.
+ * Aday listesi, renkler, il ve ilçe bazlı final oy oranları hiçbir zaman boş kalmaz.
+ */
+function extractPresidentialBroadcastData(cbRound = 1, forceRecompute = false) {
+  if (state.sim && typeof runPresidentialSimulation === 'function' && (forceRecompute || !state.presSim)) {
+    state.presSim = runPresidentialSimulation(state.sim);
+  }
+
+  const root = state.presSim || {};
+  const wantRound2 = Number(cbRound) === 2;
+
+  if (wantRound2 && state.sim && typeof runPresidentialRunoff === 'function' && !root.runoff && !root.round2 && !root.secondRound) {
+    try {
+      const r2Res = runPresidentialRunoff(state.sim, root);
+      if (r2Res) root.runoff = r2Res;
+    } catch (_) {}
+  }
+
+  const r1Obj = root.round1 || root.r1 || root.firstRound || root;
+  const explicitR2Obj = wantRound2 ? (root.runoff || root.round2 || root.r2 || root.secondRound || root.runoffSim || null) : null;
+  const activeRoundObj = explicitR2Obj || r1Obj || {};
+
+  // 1. Aday üst verilerini (id, ad, renk, directPartyId) tüm kaynaklardan topla
+  const candMetaMap = {};
+  const registerCandMeta = (item, fallbackId = null, idx = 0) => {
+    if (!item || typeof item !== 'object') return;
+    const raw = item.cand && typeof item.cand === 'object' ? { ...item.cand, ...item } : item;
+    const cid = raw.id || raw.candId || raw.candidateId || fallbackId;
+    if (!cid) return;
+    const prev = candMetaMap[cid] || {};
+    const fallbackColor =
+      (typeof PRESIDENTIAL_COLOR_PALETTE !== 'undefined' && Array.isArray(PRESIDENTIAL_COLOR_PALETTE)
+        ? PRESIDENTIAL_COLOR_PALETTE[idx % PRESIDENTIAL_COLOR_PALETTE.length]
+        : null) || '#7c3aed';
+    candMetaMap[cid] = {
+      id: cid,
+      name: raw.name || raw.fullName || raw.label || raw.shortName || raw.short || prev.name || `Aday ${idx + 1}`,
+      color: raw.color || raw.hex || raw.fill || prev.color || fallbackColor,
+      directPartyId: raw.directPartyId || prev.directPartyId || null,
+    };
+  };
+
+  if (Array.isArray(state.presidential?.candidates)) {
+    state.presidential.candidates.forEach((c, i) => registerCandMeta(c, c?.id, i));
+  }
+  if (Array.isArray(root.candidates)) {
+    root.candidates.forEach((c, i) => registerCandMeta(c, c?.id, i));
+  }
+  if (root.candById && typeof root.candById === 'object') {
+    Object.entries(root.candById).forEach(([cid, c], i) => registerCandMeta(c, cid, i));
+  }
+  if (Array.isArray(activeRoundObj.candidates)) {
+    activeRoundObj.candidates.forEach((c, i) => registerCandMeta(c, c?.id, i));
+  }
+  if (activeRoundObj.candById && typeof activeRoundObj.candById === 'object') {
+    Object.entries(activeRoundObj.candById).forEach(([cid, c], i) => registerCandMeta(c, cid, i));
+  }
+
+  const extractRankedFromRound = (rndObj) => {
+    if (!rndObj || typeof rndObj !== 'object') return [];
+    const arrSources = [
+      rndObj.nationalRanked,
+      rndObj.ranked,
+      rndObj.nationalResults,
+      rndObj.candidateResults,
+      rndObj.results,
+    ];
+    for (const arr of arrSources) {
+      if (Array.isArray(arr) && arr.length > 0) {
+        return arr
+          .map((item, idx) => {
+            if (!item || typeof item !== 'object') return null;
+            registerCandMeta(item, item.id || item.candId || item.candidateId, idx);
+            const cid = item.id || item.candId || item.candidateId || item.cand?.id;
+            if (!cid) return null;
+            const pct = Number(item.pct ?? item.share ?? item.votePct ?? item.percent ?? item.finalPct ?? 0);
+            const meta = candMetaMap[cid] || { id: cid, name: `Aday ${idx + 1}`, color: '#7c3aed', directPartyId: null };
+            return { ...meta, finalPct: Number.isFinite(pct) ? pct : 0 };
+          })
+          .filter(Boolean);
+      }
+    }
+
+    const mapSources = [
+      rndObj.nationalPct,
+      rndObj.weightedNational,
+      rndObj.nationalVotes,
+      rndObj.national,
+      rndObj.candPct,
+      rndObj.votesPct,
+    ];
+    for (const mp of mapSources) {
+      if (mp && typeof mp === 'object' && !Array.isArray(mp)) {
+        const entries = Object.entries(mp).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
+        if (entries.length > 0) {
+          return entries
+            .map(([cid, val], idx) => {
+              registerCandMeta({ id: cid }, cid, idx);
+              const meta = candMetaMap[cid] || { id: cid, name: `Aday ${idx + 1}`, color: '#7c3aed', directPartyId: null };
+              return { ...meta, finalPct: Number(val) || 0 };
+            })
+            .sort((a, b) => b.finalPct - a.finalPct);
+        }
+      }
+    }
+
+    return [];
+  };
+
+  let cbCandidates = extractRankedFromRound(activeRoundObj);
+
+  // Eğer 1. tur verisi var ama 2. tur nesnesi ayrıca üretilmemişse ilk 2 adaydan otomatik 2. tur türet
+  let synthesizeRunoffPair = null;
+  if (wantRound2 && (!explicitR2Obj || cbCandidates.length === 0)) {
+    const r1List = extractRankedFromRound(r1Obj);
+    const configuredPair = Array.isArray(state.presidential?.runoffPair) ? state.presidential.runoffPair : null;
+    let finalists = [];
+    if (configuredPair && configuredPair.length === 2) {
+      finalists = configuredPair
+        .map((cid) => r1List.find((x) => x.id === cid) || candMetaMap[cid])
+        .filter(Boolean);
+    }
+    if (finalists.length < 2) {
+      finalists = r1List.slice(0, 2);
+    }
+    if (finalists.length >= 2) {
+      const sum2 = (finalists[0].finalPct || 0) + (finalists[1].finalPct || 0);
+      synthesizeRunoffPair = [finalists[0].id, finalists[1].id];
+      cbCandidates = finalists.map((f, i) => ({
+        ...f,
+        finalPct: sum2 > 1e-6 ? ((f.finalPct || 0) / sum2) * 100 : i === 0 ? 50 : 50,
+      }));
+    }
+  }
+
+  // Son yedek: state.presidential.candidates tanımlıysa doğrudan parti oranlarından türet
+  if (cbCandidates.length === 0 && Object.keys(candMetaMap).length > 0) {
+    const natMv = state.sim?.weightedNational || {};
+    const rawList = Object.values(candMetaMap).map((meta) => ({
+      ...meta,
+      finalPct: meta.directPartyId ? Math.max(0, Number(natMv[meta.directPartyId]) || 0) : 0,
+    }));
+    const tot = rawList.reduce((acc, x) => acc + x.finalPct, 0);
+    cbCandidates = rawList
+      .map((x) => ({
+        ...x,
+        finalPct: tot > 1e-6 ? (x.finalPct / tot) * 100 : 100 / Math.max(1, rawList.length),
+      }))
+      .sort((a, b) => b.finalPct - a.finalPct);
+  }
+
+  const candIds = cbCandidates.map((c) => c.id);
+  const nationalFallbackMap = Object.fromEntries(cbCandidates.map((c) => [c.id, c.finalPct]));
+
+  const readVoteObject = (rec) => {
+    if (!rec || typeof rec !== 'object') return null;
+    const candidateMaps = [
+      rec.simVotes,
+      rec.candVotes,
+      rec.pcts,
+      rec.shares,
+      rec.results,
+      rec.candPct,
+      typeof rec.votes === 'object' && rec.votes !== null && !Array.isArray(rec.votes) ? rec.votes : null,
+      rec,
+    ];
+    for (const mp of candidateMaps) {
+      if (!mp || typeof mp !== 'object') continue;
+      let hasAny = false;
+      const out = {};
+      for (const cid of candIds) {
+        if (typeof mp[cid] === 'number' && Number.isFinite(mp[cid])) {
+          out[cid] = Math.max(0, mp[cid]);
+          hasAny = true;
+        }
+      }
+      if (hasAny) {
+        if (synthesizeRunoffPair && synthesizeRunoffPair.length === 2) {
+          const [c1, c2] = synthesizeRunoffPair;
+          const v1 = out[c1] || 0;
+          const v2 = out[c2] || 0;
+          const s = v1 + v2;
+          return {
+            [c1]: s > 1e-6 ? (v1 / s) * 100 : 50,
+            [c2]: s > 1e-6 ? (v2 / s) * 100 : 50,
+          };
+        }
+        const sum = candIds.reduce((acc, cid) => acc + (out[cid] || 0), 0);
+        if (sum > 1e-6) {
+          const norm = {};
+          for (const cid of candIds) norm[cid] = ((out[cid] || 0) / sum) * 100;
+          return norm;
+        }
+      }
+    }
+    return null;
+  };
+
+  const getProvinceCbVotes = (provId) => {
+    if (candIds.length === 0) return {};
+    const pRec =
+      activeRoundObj.provinceResults?.[provId] ||
+      activeRoundObj.provResults?.[provId] ||
+      activeRoundObj.provinces?.[provId] ||
+      r1Obj.provinceResults?.[provId] ||
+      root.provinceResults?.[provId];
+    return readVoteObject(pRec) || { ...nationalFallbackMap };
+  };
+
+  const getDistrictCbVotes = (provId, distId, provFallback) => {
+    if (candIds.length === 0) return {};
+    const dRec =
+      activeRoundObj.districtDemos?.[provId]?.districtResults?.[distId] ||
+      activeRoundObj.districtResults?.[provId]?.[distId] ||
+      activeRoundObj.districtResults?.[distId] ||
+      activeRoundObj.districts?.[distId] ||
+      r1Obj.districtDemos?.[provId]?.districtResults?.[distId] ||
+      r1Obj.districtResults?.[provId]?.[distId] ||
+      root.districtDemos?.[provId]?.districtResults?.[distId];
+    return readVoteObject(dRec) || provFallback || { ...nationalFallbackMap };
+  };
+
+  return {
+    cbCandidates,
+    getProvinceCbVotes,
+    getDistrictCbVotes,
+  };
+}
+
+/**
  * Stüdyodaki aktif simülasyon durumunun parmak izini üretir.
  * Kullanıcı Stüdyo sekmesine geçip değişiklik yaparsa yayın sekmesine döndüğünde
  * otomatik senkronizasyon uyarısı göstermek için kullanılır.
@@ -96,19 +327,16 @@ function computeCurrentSimSignature() {
   const allPart = (state.alliances || [])
     .map((a) => `${a.id}:${a.name}:${(a.members || []).join('+')}`)
     .join(';');
-  const cbPart = state.presSim
-    ? (state.presSim.nationalRanked || [])
-        .map((c) => {
-          const candObj = c.cand || state.presSim.candById?.[c.id] || {};
-          return `${c.id}:${candObj.name || ''}:${candObj.color || ''}:${Number(c.pct || 0).toFixed(3)}`;
-        })
-        .join('|')
-    : '';
-  const r2Part = state.presSim?.runoff
-    ? (state.presSim.runoff.nationalRanked || [])
-        .map((c) => `${c.id}:${Number(c.pct || 0).toFixed(3)}`)
-        .join('|')
-    : '';
+
+  const cbR1 = extractPresidentialBroadcastData(1, false);
+  const cbPart = cbR1.cbCandidates
+    .map((c) => `${c.id}:${c.name}:${c.color}:${Number(c.finalPct || 0).toFixed(3)}`)
+    .join('|');
+
+  const cbR2 = extractPresidentialBroadcastData(2, false);
+  const r2Part = cbR2.cbCandidates
+    .map((c) => `${c.id}:${Number(c.finalPct || 0).toFixed(3)}`)
+    .join('|');
 
   return [
     state.seatSystem,
@@ -178,13 +406,11 @@ function switchMainTab(targetTab) {
   if (typeof hideMapTooltip === 'function') hideMapTooltip();
 
   if (tab === 'studio') {
-    // Stüdyoya dönünce yayın oynuyorsa duraklat (arka planda kaynak tüketmesin)
     if (broadcastState.isPlaying) {
       pauseBroadcastPlayback();
     }
     if (typeof updateMapVisuals === 'function') updateMapVisuals();
   } else {
-    // Yayın sekmesine geçildi
     if (!broadcastState.hasStarted) {
       broadcastState.seatSystem = state.seatSystem || 'dhondt';
       broadcastState.cbRound = state.presRoundView === 2 ? 2 : 1;
@@ -253,15 +479,11 @@ function updateBroadcastSetupSummary() {
     .map((p) => ({ p, pct: state.sim.weightedNational?.[p.id] || 0, seats: state.sim.seatsTotal?.[p.id] || 0 }))
     .sort((a, b) => b.pct - a.pct)[0];
 
-  if (!state.presSim && state.sim && typeof runPresidentialSimulation === 'function') {
-    state.presSim = runPresidentialSimulation(state.sim);
-  }
-  const cbSrc = broadcastState.cbRound === 2 && state.presSim?.runoff ? state.presSim.runoff : state.presSim;
-  const topCand = cbSrc?.nationalRanked?.[0];
-  const topCandName = topCand ? (topCand.cand?.name || cbSrc?.candById?.[topCand.id]?.name || topCand.id) : '';
+  const cbExtracted = extractPresidentialBroadcastData(broadcastState.cbRound, true);
+  const topCand = cbExtracted.cbCandidates[0];
 
   const mvTxt = topParty ? `MV 1.: ${topParty.p.short} (%${topParty.pct.toFixed(1)} · ${topParty.seats} MV)` : '';
-  const cbTxt = topCand ? `CB ${broadcastState.cbRound}. Tur 1.: ${topCandName} (%${topCand.pct.toFixed(1)})` : '';
+  const cbTxt = topCand ? `CB ${broadcastState.cbRound}. Tur 1.: ${topCand.name} (%${topCand.finalPct.toFixed(1)})` : '';
   el.textContent = [mvTxt, cbTxt].filter(Boolean).join(' | ');
 }
 
@@ -275,31 +497,17 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
     members: [...(a.members || [])],
   }));
 
-  if (!state.presSim && typeof runPresidentialSimulation === 'function') {
-    state.presSim = runPresidentialSimulation(state.sim);
-  }
-  const presSimR1 = state.presSim;
-  const presActiveData =
-    broadcastState.cbRound === 2 && presSimR1?.runoff
-      ? presSimR1.runoff
-      : presSimR1;
-
-  const cbCandidates = presActiveData
-    ? (presActiveData.nationalRanked || []).map((c, idx) => {
-        const candObj = c.cand || presActiveData.candById?.[c.id] || {};
-        const fallbackColor =
-          (typeof PRESIDENTIAL_COLOR_PALETTE !== 'undefined' && PRESIDENTIAL_COLOR_PALETTE[idx % PRESIDENTIAL_COLOR_PALETTE.length]) ||
-          '#7c3aed';
-        return {
-          id: c.id,
-          name: candObj.name || `Aday ${idx + 1}`,
-          color: candObj.color || fallbackColor,
-          directPartyId: candObj.directPartyId || null,
-          finalPct: Number(c.pct || 0),
-        };
-      })
-    : [];
+  const cbExtracted = extractPresidentialBroadcastData(broadcastState.cbRound, true);
+  const cbCandidates = cbExtracted.cbCandidates;
   const cbCandById = Object.fromEntries(cbCandidates.map((c) => [c.id, c]));
+
+  const finalCbProvResults = {};
+  for (const prov of PROVINCES) {
+    finalCbProvResults[prov.id] = {
+      simVotes: cbExtracted.getProvinceCbVotes(prov.id),
+    };
+  }
+
   broadcastState.snapshot = {
     activeParties,
     activePartyIds,
@@ -315,7 +523,7 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
     finalMvSeats: { ...(state.sim.seatsTotal || {}) },
     finalMvProvResults: state.sim.provinceResults || {},
     finalCbNational: Object.fromEntries(cbCandidates.map((c) => [c.id, c.finalPct])),
-    finalCbProvResults: presActiveData?.provinceResults || {},
+    finalCbProvResults,
   };
 
   if (!preserveSeed) {
@@ -330,9 +538,8 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
   for (const prov of PROVINCES) {
     const pid = prov.id;
     const provFinalMv = state.sim.provinceResults?.[pid]?.simVotes || {};
-    const provFinalCb = presActiveData?.provinceResults?.[pid]?.simVotes || {};
+    const provFinalCb = finalCbProvResults[pid]?.simVotes || {};
     const dDemoMv = state.sim.districtDemos?.[pid]?.districtResults || {};
-    const dDemoCb = presActiveData?.districtDemos?.[pid]?.districtResults || {};
     const distList = allDistData?.[pid]?.districts || [];
 
     if (distList.length > 0) {
@@ -342,7 +549,7 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
         totalTurkeyBoxes += totalBoxes;
 
         const mvSrc = dDemoMv[dist.id]?.simVotes || provFinalMv;
-        const cbSrc = dDemoCb[dist.id]?.simVotes || provFinalCb;
+        const cbSrc = cbExtracted.getDistrictCbVotes(pid, dist.id, provFinalCb);
 
         const finalMvVotes = {};
         for (const pidKey of activePartyIds) {
@@ -383,7 +590,6 @@ function captureStudioSnapshotAndBuildModels(preserveSeed = false) {
         });
       }
     } else {
-      // Yedek: ilçe kaydı yoksa il düzeyinde tek birim
       const totalBoxes = Math.max(10, Math.round(prov.votes / 315));
       totalTurkeyBoxes += totalBoxes;
       const finalMvVotes = Object.fromEntries(activePartyIds.map((k) => [k, Math.max(0, Number(provFinalMv[k]) || 0)]));
@@ -454,8 +660,8 @@ function evaluateBroadcastFrame(progressInput) {
     };
   }
 
-  const districtData = {}; // distId -> { distId, provId, name, openedPct, openedBoxes, totalBoxes, openedVotes, totalVotes, mvVotes, mvWinnerId, cbVotes, cbWinnerId }
-  const districtDemosLike = {}; // buildElectoralConstituencies uyumlu ilçe sonuçları
+  const districtData = {};
+  const districtDemosLike = {};
 
   let natTotalVotes = 0;
   let natOpenedVotes = 0;
@@ -475,7 +681,6 @@ function evaluateBroadcastFrame(progressInput) {
       for (const pidKey of activeIds) mvPct[pidKey] = 0;
       for (const cid of cbCandIds) cbPct[cid] = 0;
     } else if (r >= 0.999999) {
-      // %100 açıldığında Stüdyo sonucuyla BİREBİR aynı!
       for (const pidKey of activeIds) mvPct[pidKey] = m.finalMvVotes[pidKey] || 0;
       for (const cid of cbCandIds) cbPct[cid] = m.finalCbVotes[cid] || 0;
     } else {
@@ -501,7 +706,6 @@ function evaluateBroadcastFrame(progressInput) {
       }
     }
 
-    // İlçe birincileri
     let mvWinnerId = null;
     let bestMv = -1;
     for (const pidKey of activeIds) {
@@ -631,6 +835,47 @@ function evaluateBroadcastFrame(progressInput) {
     };
   }
 
+  // Çoklu seçim bölgeli illerin (İstanbul, Ankara, İzmir, Bursa) bölge bazlı CB oy ve sandık özeti
+  const computeRegionCbSummary = (unit) => {
+    const pDat = provinceData[unit.provId];
+    if (!Array.isArray(unit.districtIds) || unit.districtIds.length === 0) {
+      return {
+        cbVotes: pDat?.cbVotes || {},
+        openedPct: pDat?.openedPct || 0,
+        openedBoxes: pDat?.openedBoxes || 0,
+        totalBoxes: pDat?.totalBoxes || 0,
+        openedVotes: pDat?.openedVotes || 0,
+      };
+    }
+    let regTotalVotes = 0;
+    let regOpenedVotes = 0;
+    let regTotalBoxes = 0;
+    let regOpenedBoxes = 0;
+    const regCbAbs = Object.fromEntries(cbCandIds.map((k) => [k, 0]));
+    for (const did of unit.districtIds) {
+      const dd = districtData[did];
+      if (!dd) continue;
+      regTotalVotes += dd.totalVotes;
+      regOpenedVotes += dd.openedVotes;
+      regTotalBoxes += dd.totalBoxes;
+      regOpenedBoxes += dd.openedBoxes;
+      for (const cid of cbCandIds) {
+        regCbAbs[cid] += dd.openedVotes * ((dd.cbVotes[cid] || 0) / 100);
+      }
+    }
+    const regCbVotes = {};
+    for (const cid of cbCandIds) {
+      regCbVotes[cid] = regOpenedVotes > 1e-6 ? (regCbAbs[cid] / regOpenedVotes) * 100 : 0;
+    }
+    return {
+      cbVotes: regCbVotes,
+      openedPct: regTotalVotes > 0 ? (regOpenedVotes / regTotalVotes) * 100 : 0,
+      openedBoxes: regOpenedBoxes,
+      totalBoxes: regTotalBoxes,
+      openedVotes: regOpenedVotes,
+    };
+  };
+
   // 87 Seçim Çevresi (İstanbul 3, Ankara 3, İzmir 2, Bursa 2 + 77 İl) & 600 MV Canlı Vekil Hesabı
   const regionData = {};
   const mvSeatsTotal = Object.fromEntries(activeIds.map((k) => [k, 0]));
@@ -647,7 +892,6 @@ function evaluateBroadcastFrame(progressInput) {
     const activePool = entityCtx.eligibleIds;
     const entities = entityCtx.entities;
 
-    // Barajı geçen partileri işaretle
     for (const ent of Object.values(entities || {})) {
       if (activePool.includes(ent.id)) {
         for (const m of ent.members || [ent.id]) {
@@ -664,6 +908,7 @@ function evaluateBroadcastFrame(progressInput) {
       for (const unit of constituencies) {
         const uRes = mb.byProvince[unit.id];
         const uSeats = uRes?.seats || {};
+        const regCb = computeRegionCbSummary(unit);
         regionData[unit.id] = {
           regionId: unit.id,
           provId: unit.provId,
@@ -671,6 +916,11 @@ function evaluateBroadcastFrame(progressInput) {
           mv: unit.mv,
           simVotes: unit.simVotes,
           seats: uSeats,
+          cbVotes: regCb.cbVotes,
+          openedPct: regCb.openedPct,
+          openedBoxes: regCb.openedBoxes,
+          totalBoxes: regCb.totalBoxes,
+          openedVotes: regCb.openedVotes,
         };
         for (const pidKey of activeIds) {
           provinceData[unit.provId].mvSeats[pidKey] += uSeats[pidKey] || 0;
@@ -679,6 +929,7 @@ function evaluateBroadcastFrame(progressInput) {
     } else if (typeof computeDHondtWithAlliances === 'function') {
       for (const unit of constituencies) {
         const { seats: uSeats } = computeDHondtWithAlliances(unit.simVotes, unit.mv, activePool, entities);
+        const regCb = computeRegionCbSummary(unit);
         regionData[unit.id] = {
           regionId: unit.id,
           provId: unit.provId,
@@ -686,6 +937,11 @@ function evaluateBroadcastFrame(progressInput) {
           mv: unit.mv,
           simVotes: unit.simVotes,
           seats: uSeats,
+          cbVotes: regCb.cbVotes,
+          openedPct: regCb.openedPct,
+          openedBoxes: regCb.openedBoxes,
+          totalBoxes: regCb.totalBoxes,
+          openedVotes: regCb.openedVotes,
         };
         for (const pidKey of activeIds) {
           const s = uSeats[pidKey] || 0;
@@ -956,7 +1212,6 @@ function broadcastAnimationTick(nowTs) {
 
   broadcastState.progress = bcClamp(broadcastState.elapsedSec / broadcastState.durationSec, 0, 1);
 
-  // Timer göstergesini her karede güncelle, ağır DOM/SVG çizimini ~18 FPS ile akıcı tut
   updateBroadcastTimersOnly();
   if (nowTs - broadcastState.lastVisualRenderTs >= 55) {
     broadcastState.lastVisualRenderTs = nowTs;
@@ -1035,7 +1290,6 @@ function updateBroadcastLayoutVisibility() {
   const showCb = broadcastState.mode === 'both' || broadcastState.mode === 'cb';
   const isDual = broadcastState.mode === 'both';
 
-  // Skor kartları düzeni
   const mvScore = document.getElementById('bcMvScoreboardCard');
   const cbScore = document.getElementById('bcCbScoreboardCard');
   if (mvScore) {
@@ -1049,7 +1303,6 @@ function updateBroadcastLayoutVisibility() {
     cbScore.classList.toggle('xl:col-span-12', !isDual && showCb);
   }
 
-  // Harita kartları düzeni (Çift harita modunda yan yana 2 harita!)
   const mapsWrapper = document.getElementById('bcMapsWrapper');
   const mvMapCard = document.getElementById('bcMvMapCard');
   const cbMapCard = document.getElementById('bcCbMapCard');
@@ -1061,13 +1314,11 @@ function updateBroadcastLayoutVisibility() {
   if (mvMapCard) mvMapCard.classList.toggle('hidden', !showMv);
   if (cbMapCard) cbMapCard.classList.toggle('hidden', !showCb);
 
-  // Denetçi MV/CB bölümleri
   const inspMv = document.getElementById('bcInspMvSection');
   const inspCb = document.getElementById('bcInspCbSection');
   if (inspMv) inspMv.classList.toggle('hidden', !showMv);
   if (inspCb) inspCb.classList.toggle('hidden', !showCb);
 
-  // Başlık metinleri
   const hdrTitle = document.getElementById('bcBroadcastHeaderTitle');
   const hdrMeta = document.getElementById('bcBroadcastHeaderMeta');
   if (hdrTitle) {
@@ -1118,7 +1369,6 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
 
   enforceBroadcastSvgContainerSizing(svg.node());
 
-  // TURKEY_SVG_PROVINCES bir nesne ({ 1: { d, center }, ... }) olduğu için PROVINCES üzerinden diziye dönüştür
   const svgData = TURKEY_SVG_PROVINCES || {};
   const provList = typeof PROVINCES !== 'undefined' && Array.isArray(PROVINCES) ? PROVINCES : [];
   const mappedProvinces = provList
@@ -1171,7 +1421,6 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
     });
   svg.call(zoomBehavior).on('dblclick.zoom', null);
 
-  // 81 İl poligonları
   const provPaths = provLayer
     .selectAll('path')
     .data(mappedProvinces, (d) => d.id)
@@ -1197,7 +1446,6 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
       selectAndZoomBroadcastProvince(d.id);
     });
 
-  // İl merkezlerini al (_center varsa doğrudan kullan, yoksa getBBox ile hesapla)
   const provCenters = {};
   provPaths.each(function (d) {
     if (Array.isArray(d._center) && d._center.length === 2) {
@@ -1406,7 +1654,6 @@ function computeMvEntityColorForRegion(mvVotes, mvWinnerId, openedPct) {
   }
   const snap = broadcastState.snapshot;
   if (broadcastState.mvMapMode === 'alliance' && snap && snap.alliances.length > 0) {
-    // Hangi ittifak / bağımsız parti önde?
     const blocks = [];
     const inAll = new Set();
     for (const a of snap.alliances) {
@@ -1469,7 +1716,6 @@ function renderSingleBroadcastMap(ctx, frame, level, isMv) {
     return;
   }
 
-  // 81 İl katmanı
   ctx.provPaths.each(function (d) {
     const pd = frame.provinceData[d.id];
     const isDimmed = zoomedPid && zoomedPid !== d.id;
@@ -1485,7 +1731,6 @@ function renderSingleBroadcastMap(ctx, frame, level, isMv) {
       .attr('stroke-width', isSel ? 1.8 : 0.9);
   });
 
-  // Yakınlaşılan ilin ilçe katmanı
   if (zoomedPid) {
     ensureBroadcastFocusedDistrictPaths(ctx, zoomedPid);
     ctx.focusedDistLayer.selectAll('path').each(function (d) {
@@ -1538,7 +1783,6 @@ function renderBroadcastMaps(frame) {
     }
   }
 
-  // Harita mod / düzey buton stilleri
   document.querySelectorAll('.bc-mv-level-btn').forEach((btn) => {
     const act = btn.getAttribute('data-bc-mv-level') === broadcastState.mvMapLevel;
     btn.className = act
@@ -1656,7 +1900,7 @@ function renderBroadcastFrame(frame) {
     const cbBadge = document.getElementById('bcCbRoundStatusBadge');
 
     if (cbBar) {
-      if (frame.openedVotes <= 0) {
+      if (frame.openedVotes <= 0 || frame.cb.rankedCandidates.length === 0) {
         cbBar.innerHTML = `<div class="w-full h-full flex items-center justify-center text-[11px] font-bold text-slate-500">Sandık verisi bekleniyor...</div>`;
       } else {
         cbBar.innerHTML = frame.cb.rankedCandidates
@@ -1669,6 +1913,7 @@ function renderBroadcastFrame(frame) {
     if (cbBadge) {
       if (!topCb || frame.openedVotes <= 0) {
         cbBadge.textContent = '%50 + 1 Sınırı';
+        cbBadge.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-950 border border-violet-200 tabular-nums';
       } else if (topCb.pct > 50) {
         cbBadge.textContent = `✓ ${topCb.cand.name} %50+1 Üzerinde (%${topCb.pct.toFixed(2)})`;
         cbBadge.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-950 border border-emerald-300 tabular-nums';
@@ -1736,13 +1981,18 @@ function renderBroadcastInspector(frame) {
     activeTotalBoxes = dDat.totalBoxes;
     activeOpenedVotes = dDat.openedVotes;
     activeMvVotes = dDat.mvVotes;
-    activeMvSeats = null; // İlçe düzeyinde MV dağılımı il/çevre bazında yapılır
+    activeMvSeats = null;
     activeCbVotes = dDat.cbVotes;
   } else if (rDat) {
     if (titleEl) titleEl.textContent = rDat.name;
     if (metaEl) metaEl.textContent = `${rDat.mv} Milletvekili · Seçim Çevresi`;
+    activeOpenedPct = rDat.openedPct ?? pDat.openedPct;
+    activeOpenedBoxes = rDat.openedBoxes ?? pDat.openedBoxes;
+    activeTotalBoxes = rDat.totalBoxes ?? pDat.totalBoxes;
+    activeOpenedVotes = rDat.openedVotes ?? pDat.openedVotes;
     activeMvVotes = rDat.simVotes;
     activeMvSeats = rDat.seats;
+    activeCbVotes = rDat.cbVotes || pDat.cbVotes;
   } else {
     if (titleEl) titleEl.textContent = pDat.province.name;
     if (metaEl) metaEl.textContent = `${pDat.province.mv} Milletvekili · ${pDat.province.region}`;
@@ -1754,7 +2004,6 @@ function renderBroadcastInspector(frame) {
     openBoxEl.textContent = `${bcFormatInt(activeOpenedBoxes)} / ${bcFormatInt(activeTotalBoxes)} Sandık · ${bcFormatInt(activeOpenedVotes)} Oy`;
   }
 
-  // Çoklu seçim bölgeli iller (İstanbul, Ankara, İzmir, Bursa)
   const regConfigs = typeof getProvinceElectoralRegions === 'function' ? getProvinceElectoralRegions(pid) : null;
   const regWrap = document.getElementById('bcInspRegionsWrap');
   const regBtns = document.getElementById('bcInspRegionButtons');
@@ -1826,7 +2075,7 @@ function renderBroadcastInspector(frame) {
 
     const topPct = cRows[0]?.pct || 0;
     cbBody.innerHTML =
-      activeOpenedVotes <= 0
+      activeOpenedVotes <= 0 || cRows.length === 0
         ? `<tr><td colspan="3" class="py-2 px-2 text-center text-slate-400">Henüz sandık açılmadı</td></tr>`
         : cRows
             .map((r, idx) => {
@@ -1852,7 +2101,7 @@ function renderBroadcastInspector(frame) {
   const dListEl = document.getElementById('bcInspDistrictsList');
   if (dCountEl) dCountEl.textContent = `${dists.length} İlçe`;
   if (dListEl) {
-dListEl.innerHTML = dists
+    dListEl.innerHTML = dists
       .map((d) => {
         const dd = frame.districtData[d.id];
         const oPct = dd ? dd.openedPct : 0;
@@ -1906,6 +2155,9 @@ function showBroadcastTooltip(event, provId, distId = null) {
   const mvVotes = dDat ? dDat.mvVotes : pDat.mvVotes;
   const cbVotes = dDat ? dDat.cbVotes : pDat.cbVotes;
 
+  const showMv = broadcastState.mode === 'both' || broadcastState.mode === 'mv';
+  const showCb = broadcastState.mode === 'both' || broadcastState.mode === 'cb';
+
   const topMvRows = broadcastState.snapshot.activeParties
     .map((p) => ({ p, pct: mvVotes[p.id] || 0, seats: !dDat ? pDat.mvSeats[p.id] || 0 : 0 }))
     .filter((x) => x.pct > 0.1 || x.seats > 0)
@@ -1916,6 +2168,46 @@ function showBroadcastTooltip(event, provId, distId = null) {
     .map((c) => ({ c, pct: cbVotes[c.id] || 0 }))
     .sort((a, b) => b.pct - a.pct)
     .slice(0, 3);
+
+  const mvHtml =
+    showMv && topMvRows.length > 0
+      ? `<div class="space-y-1">
+          <div class="text-[9.5px] font-bold uppercase text-slate-400">TBMM Milletvekili</div>
+          ${topMvRows
+            .map(
+              (r) => `
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="flex items-center gap-1.5 font-bold">
+                  <span class="w-2 h-2 rounded-full" style="background:${r.p.color}"></span>
+                  <span>${escapeHtml(r.p.short)}</span>
+                </span>
+                <span class="font-extrabold">%${r.pct.toFixed(1)} ${!dDat && r.seats > 0 ? `<span class="text-amber-300">(${r.seats} MV)</span>` : ''}</span>
+              </div>
+            `
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const cbHtml =
+    showCb && topCbRows.length > 0
+      ? `<div class="space-y-1 ${showMv && topMvRows.length > 0 ? 'pt-1 border-t border-slate-800' : ''}">
+          <div class="text-[9.5px] font-bold uppercase text-violet-300">Cumhurbaşkanlığı (${broadcastState.cbRound}. Tur)</div>
+          ${topCbRows
+            .map(
+              (r) => `
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="flex items-center gap-1.5 font-bold truncate max-w-[155px]">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background:${r.c.color}"></span>
+                  <span class="truncate">${escapeHtml(r.c.name)}</span>
+                </span>
+                <span class="font-extrabold text-violet-200">%${r.pct.toFixed(1)}</span>
+              </div>
+            `
+            )
+            .join('')}
+        </div>`
+      : '';
 
   tip.innerHTML = `
     <div class="space-y-2 tabular-nums">
@@ -1933,44 +2225,7 @@ function showBroadcastTooltip(event, provId, distId = null) {
       ${
         openPct <= 0.01
           ? `<div class="text-[11px] text-slate-300 italic">Bu bölgede henüz sandık açılmadı.</div>`
-          : `
-            <div class="space-y-1">
-              <div class="text-[9.5px] font-bold uppercase text-slate-400">TBMM Milletvekili</div>
-              ${topMvRows
-                .map(
-                  (r) => `
-                  <div class="flex items-center justify-between text-[11px]">
-                    <span class="flex items-center gap-1.5 font-bold">
-                      <span class="w-2 h-2 rounded-full" style="background:${r.p.color}"></span>
-                      <span>${escapeHtml(r.p.short)}</span>
-                    </span>
-                    <span class="font-extrabold">%${r.pct.toFixed(1)} ${!dDat && r.seats > 0 ? `<span class="text-amber-300">(${r.seats} MV)</span>` : ''}</span>
-                  </div>
-                `
-                )
-                .join('')}
-            </div>
-            ${
-              topCbRows.length > 0
-                ? `<div class="space-y-1 pt-1 border-t border-slate-800">
-                    <div class="text-[9.5px] font-bold uppercase text-violet-300">Cumhurbaşkanlığı (${broadcastState.cbRound}. Tur)</div>
-                    ${topCbRows
-                      .map(
-                        (r) => `
-                        <div class="flex items-center justify-between text-[11px]">
-                          <span class="flex items-center gap-1.5 font-bold truncate max-w-[155px]">
-                            <span class="w-2 h-2 rounded-full shrink-0" style="background:${r.c.color}"></span>
-                            <span class="truncate">${escapeHtml(r.c.name)}</span>
-                          </span>
-                          <span class="font-extrabold text-violet-200">%${r.pct.toFixed(1)}</span>
-                        </div>
-                      `
-                      )
-                      .join('')}
-                  </div>`
-                : ''
-            }
-          `
+          : `${mvHtml}${cbHtml}`
       }
     </div>
   `;
@@ -1988,14 +2243,12 @@ function initBroadcastModule() {
   broadcastState.activeSignature = computeCurrentSimSignature();
   updateBroadcastSetupSummary();
 
-  // Üst çalışma alanı sekme geçişleri
   document.querySelectorAll('.main-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       switchMainTab(btn.getAttribute('data-main-tab'));
     });
   });
 
-  // Kurulum seçenekleri
   document.querySelectorAll('.bc-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       broadcastState.mode = btn.getAttribute('data-bc-mode') || 'both';
@@ -2022,7 +2275,6 @@ function initBroadcastModule() {
     });
   });
 
-  // Yayını Başlat & Kurulumu Aç/Kapa
   const startBtn = document.getElementById('broadcastStartBtn');
   if (startBtn) startBtn.addEventListener('click', startNewBroadcast);
 
@@ -2046,14 +2298,12 @@ function initBroadcastModule() {
     });
   }
 
-  // Senkronizasyon uyarı butonları
   const applySyncBtn = document.getElementById('broadcastApplySyncBtn');
   if (applySyncBtn) applySyncBtn.addEventListener('click', applyPendingStudioSyncToBroadcast);
 
   const dismissSyncBtn = document.getElementById('broadcastDismissSyncBtn');
   if (dismissSyncBtn) dismissSyncBtn.addEventListener('click', dismissPendingStudioSync);
 
-  // Alt oynatma & zaman çubuğu kontrolleri
   const playPauseBtn = document.getElementById('bcPlayPauseBtn');
   if (playPauseBtn) {
     playPauseBtn.addEventListener('click', () => {
@@ -2091,7 +2341,6 @@ function initBroadcastModule() {
     });
   });
 
-  // Harita mod / düzey / zoom butonları
   document.querySelectorAll('.bc-mv-level-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       broadcastState.mvMapLevel = btn.getAttribute('data-bc-mv-level') || 'province';
@@ -2126,7 +2375,6 @@ function initBroadcastModule() {
   bindZoomBtns('bcMv', () => broadcastState.mvMapCtx);
   bindZoomBtns('bcCb', () => broadcastState.cbMapCtx);
 
-  // Denetçi etkileşimleri (İl geneline dön, seçim bölgesi seç, ilçe seç)
   const inspBackBtn = document.getElementById('bcInspBackBtn');
   if (inspBackBtn) {
     inspBackBtn.addEventListener('click', () => {
