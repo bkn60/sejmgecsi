@@ -194,10 +194,12 @@ function switchMainTab(targetTab) {
       syncBanner.classList.toggle('hidden', !broadcastState.pendingStudioChanges);
     }
 
-    ensureBroadcastMapsInitialized();
+    updateBroadcastLayoutVisibility();
     if (broadcastState.hasStarted && broadcastState.currentFrame) {
-      updateBroadcastLayoutVisibility();
-      renderBroadcastFrame(broadcastState.currentFrame);
+      requestAnimationFrame(() => {
+        ensureBroadcastMapsInitialized();
+        renderBroadcastFrame(broadcastState.currentFrame);
+      });
     }
   }
 }
@@ -849,6 +851,10 @@ function startNewBroadcast() {
   updateBroadcastLayoutVisibility();
   ensureBroadcastMapsInitialized();
   renderBroadcastFrame(broadcastState.currentFrame);
+  requestAnimationFrame(() => {
+    ensureBroadcastMapsInitialized();
+    if (broadcastState.currentFrame) renderBroadcastMaps(broadcastState.currentFrame);
+  });
   resumeBroadcastPlayback();
 }
 
@@ -1072,42 +1078,98 @@ function updateBroadcastLayoutVisibility() {
   }
 }
 
+function getBroadcastViewBox() {
+  return typeof TURKEY_SVG_VIEWBOX === 'string' ? TURKEY_SVG_VIEWBOX : '-15 -15 1470 660';
+}
+
+function enforceBroadcastSvgContainerSizing(svgNode) {
+  if (!svgNode) return;
+  svgNode.style.width = '100%';
+  svgNode.style.height = '100%';
+  svgNode.style.display = 'block';
+  const parent = svgNode.parentElement;
+  if (parent) {
+    parent.style.display = 'block';
+    parent.style.width = '100%';
+    parent.style.aspectRatio = '19 / 10';
+    parent.style.minHeight = '260px';
+  }
+}
+
 function buildSingleBroadcastMapContext(svgSelector, kind) {
   if (typeof d3 === 'undefined' || typeof TURKEY_SVG_PROVINCES === 'undefined') return null;
   const svg = d3.select(svgSelector);
   if (svg.empty()) return null;
 
+  enforceBroadcastSvgContainerSizing(svg.node());
+
+  // TURKEY_SVG_PROVINCES bir nesne ({ 1: { d, center }, ... }) olduğu için PROVINCES üzerinden diziye dönüştür
+  const svgData = TURKEY_SVG_PROVINCES || {};
+  const provList = typeof PROVINCES !== 'undefined' && Array.isArray(PROVINCES) ? PROVINCES : [];
+  const mappedProvinces = provList
+    .filter((p) => svgData[p.id] && svgData[p.id].d)
+    .map((p) => ({
+      ...p,
+      _d: svgData[p.id].d,
+      _center: svgData[p.id].center,
+    }));
+
+  if (mappedProvinces.length === 0) return null;
+
   svg.selectAll('*').remove();
   svg
-    .attr('viewBox', typeof TURKEY_SVG_VIEWBOX !== 'undefined' ? TURKEY_SVG_VIEWBOX : '0 0 1008 528')
+    .attr('viewBox', getBroadcastViewBox())
     .attr('preserveAspectRatio', 'xMidYMid meet');
 
   const rootG = svg.append('g').attr('class', `bc-${kind}-root`);
-  const nationalDistLayer = rootG.append('g').attr('class', `bc-${kind}-nat-dist-layer`).style('display', 'none');
-  const provLayer = rootG.append('g').attr('class', `bc-${kind}-prov-layer`);
-  const focusedDistLayer = rootG.append('g').attr('class', `bc-${kind}-focus-dist-layer`).style('display', 'none');
-  const labelLayer = rootG.append('g').attr('class', `bc-${kind}-label-layer`).style('pointer-events', 'none');
+  const nationalDistLayer = rootG
+    .append('g')
+    .attr('class', `bc-${kind}-nat-dist-layer`)
+    .attr('stroke-linecap', 'round')
+    .attr('stroke-linejoin', 'round')
+    .style('display', 'none');
+  const provLayer = rootG
+    .append('g')
+    .attr('class', `bc-${kind}-prov-layer`)
+    .attr('stroke-linecap', 'round')
+    .attr('stroke-linejoin', 'round');
+  const focusedDistLayer = rootG
+    .append('g')
+    .attr('class', `bc-${kind}-focus-dist-layer`)
+    .attr('stroke-linecap', 'round')
+    .attr('stroke-linejoin', 'round')
+    .style('display', 'none');
+  const labelLayer = rootG
+    .append('g')
+    .attr('class', `bc-${kind}-label-layer`)
+    .style('pointer-events', 'none');
 
   const zoomBehavior = d3
     .zoom()
-    .scaleExtent([1, 14])
+    .scaleExtent([1, 16])
+    .translateExtent([
+      [-60, -60],
+      [1500, 700],
+    ])
     .on('zoom', (event) => {
       rootG.attr('transform', event.transform);
     });
-  svg.call(zoomBehavior);
+  svg.call(zoomBehavior).on('dblclick.zoom', null);
 
   // 81 İl poligonları
   const provPaths = provLayer
     .selectAll('path')
-    .data(TURKEY_SVG_PROVINCES, (d) => d.id)
+    .data(mappedProvinces, (d) => d.id)
     .enter()
     .append('path')
     .attr('class', 'bc-province-path')
-    .attr('d', (d) => d.d)
+    .attr('data-prov-id', (d) => d.id)
+    .attr('d', (d) => d._d)
     .attr('fill', '#e2e8f0')
     .attr('stroke', '#ffffff')
-    .attr('stroke-width', 0.9)
+    .attr('stroke-width', 1.35)
     .attr('stroke-linejoin', 'round')
+    .style('cursor', 'pointer')
     .on('mouseenter', (event, d) => showBroadcastTooltip(event, d.id, null))
     .on('mousemove', (event) => {
       if (typeof moveMapTooltip === 'function') moveMapTooltip(event);
@@ -1120,33 +1182,37 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
       selectAndZoomBroadcastProvince(d.id);
     });
 
-  // İl merkezlerini hesapla
+  // İl merkezlerini al (_center varsa doğrudan kullan, yoksa getBBox ile hesapla)
   const provCenters = {};
   provPaths.each(function (d) {
+    if (Array.isArray(d._center) && d._center.length === 2) {
+      provCenters[d.id] = d._center;
+      return;
+    }
     try {
       const bb = this.getBBox();
-      provCenters[d.id] = [bb.x + bb.width / 2, bb.y + bb.height / 2];
-    } catch (_) {
-      provCenters[d.id] = [500, 260];
-    }
+      if (bb && bb.width > 0 && bb.height > 0) {
+        provCenters[d.id] = [bb.x + bb.width / 2, bb.y + bb.height / 2];
+      }
+    } catch (_) {}
   });
 
   const labelTexts = labelLayer
     .selectAll('text')
-    .data(TURKEY_SVG_PROVINCES, (d) => d.id)
+    .data(mappedProvinces, (d) => d.id)
     .enter()
     .append('text')
     .attr('x', (d) => provCenters[d.id]?.[0] || 0)
     .attr('y', (d) => provCenters[d.id]?.[1] || 0)
     .attr('text-anchor', 'middle')
     .attr('dominant-baseline', 'central')
-    .attr('font-size', '6.2px')
+    .attr('font-size', '9.2px')
     .attr('font-weight', '800')
     .attr('fill', '#0f172a')
     .attr('paint-order', 'stroke')
-    .attr('stroke', 'rgba(255,255,255,0.85)')
-    .attr('stroke-width', '1.6px')
-    .text((d) => PROVINCE_MAP[d.id]?.plate || '');
+    .attr('stroke', 'rgba(255,255,255,0.88)')
+    .attr('stroke-width', '2.2px')
+    .text((d) => d.plate || PROVINCE_MAP[d.id]?.plate || '');
 
   return {
     kind,
@@ -1165,11 +1231,19 @@ function buildSingleBroadcastMapContext(svgSelector, kind) {
 }
 
 function ensureBroadcastMapsInitialized() {
-  if (!broadcastState.mvMapCtx) {
+  const liveArena = document.getElementById('broadcastLiveArena');
+  if (liveArena && liveArena.classList.contains('hidden')) return;
+
+  if (!broadcastState.mvMapCtx || broadcastState.mvMapCtx.provPaths.empty()) {
     broadcastState.mvMapCtx = buildSingleBroadcastMapContext('#broadcastMvMapSvg', 'mv');
+  } else {
+    enforceBroadcastSvgContainerSizing(broadcastState.mvMapCtx.svg.node());
   }
-  if (!broadcastState.cbMapCtx) {
+
+  if (!broadcastState.cbMapCtx || broadcastState.cbMapCtx.provPaths.empty()) {
     broadcastState.cbMapCtx = buildSingleBroadcastMapContext('#broadcastCbMapSvg', 'cb');
+  } else {
+    enforceBroadcastSvgContainerSizing(broadcastState.cbMapCtx.svg.node());
   }
 }
 
@@ -1251,16 +1325,19 @@ function ensureBroadcastFocusedDistrictPaths(ctx, provId) {
 
 function zoomBroadcastContextToProvince(ctx, provId) {
   if (!ctx || !provId) return;
-  const targetNode = ctx.provLayer.selectAll('path').filter((d) => d.id === provId).node();
+  const targetNode = ctx.provLayer.selectAll('path').filter((d) => Number(d.id) === Number(provId)).node();
   if (!targetNode) return;
   try {
     const bb = targetNode.getBBox();
-    const vb = (typeof TURKEY_SVG_VIEWBOX !== 'undefined' ? TURKEY_SVG_VIEWBOX : '0 0 1008 528').split(' ').map(Number);
-    const W = vb[2] || 1008;
-    const H = vb[3] || 528;
-    const scale = bcClamp(Math.min((W * 0.68) / Math.max(10, bb.width), (H * 0.68) / Math.max(10, bb.height)), 1.5, 9);
-    const tx = W / 2 - scale * (bb.x + bb.width / 2);
-    const ty = H / 2 - scale * (bb.y + bb.height / 2);
+    if (!bb || bb.width <= 0 || bb.height <= 0) return;
+    const vb = getBroadcastViewBox().split(/\s+/).map(Number);
+    const vbX = vb[0] || -15;
+    const vbY = vb[1] || -15;
+    const W = vb[2] || 1470;
+    const H = vb[3] || 660;
+    const scale = bcClamp(Math.min((W * 0.68) / Math.max(10, bb.width), (H * 0.68) / Math.max(10, bb.height)), 1.8, 13);
+    const tx = vbX + W / 2 - scale * (bb.x + bb.width / 2);
+    const ty = vbY + H / 2 - scale * (bb.y + bb.height / 2);
     ctx.svg.transition().duration(320).call(ctx.zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
   } catch (_) {}
 }
@@ -2061,4 +2138,16 @@ function initBroadcastModule() {
       inspectBroadcastDistrict(broadcastState.selectedProvinceId, did);
     });
   }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(() => {
+      if (typeof initBroadcastModule === 'function') initBroadcastModule();
+    }, 0);
+  });
+} else {
+  setTimeout(() => {
+    if (typeof initBroadcastModule === 'function') initBroadcastModule();
+  }, 0);
 }
